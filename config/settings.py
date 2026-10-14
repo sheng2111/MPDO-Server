@@ -117,6 +117,10 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 
+# ── Media (uploaded PDF attachments) ─────────────────────────────
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
 # ── DRF + JWT + Pagination ─────────────────────────────────────
 from datetime import timedelta
 
@@ -150,8 +154,8 @@ _default_cors = [
     "http://127.0.0.1:5173",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
-    "https://fg0083hc-5173.asse.devtunnels.ms/",
-    "https://fg0083hc-5174.asse.devtunnels.ms/"
+    "https://fg0083hc-5173.asse.devtunnels.ms",
+    "https://fg0083hc-5174.asse.devtunnels.ms"
 ]
 
 # FRONTEND_URL is the single production frontend origin (Vercel)

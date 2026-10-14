@@ -78,7 +78,7 @@ def application_pdf(request, pk):
 
     story.append(Paragraph("D. SITE INSPECTION FINDINGS", ParagraphStyle('sec4', parent=s_small, alignment=TA_CENTER, backColor=colors.HexColor('#e9e9e9'), fontName='Helvetica-Bold', borderPadding=(2,2,2))))
     t4 = Table([
-        [Paragraph(f"<b>17. DATE OF INSPECTION</b><br/>{_fmt(app.date_of_inspection)}", s_cell), Paragraph(f"<b>18. STATUS</b><br/>{app.project_status or '—'}", s_cell), Paragraph(f"<b>21. ABUTTING</b><br/>N:{app.north_lot or '—'} S:{app.south_lot or '—'} E:{app.east_lot or '—'} W:{app.west_lot or '—'}", s_cell)],
+        [Paragraph(f"<b>17. DATE OF INSPECTION</b><br/>{_fmt(app.date_of_inspection)}", s_cell), Paragraph(f"<b>18. STATUS</b><br/>{app.project_status or '—'}", s_cell), Paragraph(f"<b>21. ABUTTING</b><br/>NORTH: {app.north_lot or '______'}&nbsp;&nbsp;&nbsp;&nbsp;SOUTH: {app.south_lot or '______'}<br/>EAST: {app.east_lot or '______'}&nbsp;&nbsp;&nbsp;&nbsp;WEST: {app.west_lot or '______'}", s_cell)],
         [Paragraph(f"<b>19. INFO TRUE?</b><br/>{'Yes' if app.area_info_true else 'No'}", s_cell), Paragraph(f"<b>20. USES/DISTANCE</b><br/>Urban/Hiway/Hall/Market/School", s_cell), Paragraph(f"<b>22. WITHIN</b><br/>{app.land_uses_within or '—'} / {app.crop_type or '—'} / {app.tenancy_status or '—'}", s_cell)],
     ], colWidths=[55*mm, 55*mm, 55*mm])
     t4.setStyle(TableStyle([('GRID', (0,0), (-1,-1), 0.4, colors.black), ('VALIGN', (0,0), (-1,-1), 'TOP')]))

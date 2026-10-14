@@ -85,3 +85,45 @@ class Application(models.Model):
 
     def __str__(self):
         return f"{self.application_no} - {self.applicant_name or 'Unnamed'}"
+
+
+class ApplicationAttachment(models.Model):
+    """A document attached to an application: PDF, image or Office file."""
+
+    application = models.ForeignKey(
+        Application, related_name="attachments", on_delete=models.CASCADE
+    )
+    file = models.FileField(upload_to="attachments/%Y/%m/")
+    original_name = models.CharField(max_length=255, blank=True, default="")
+    content_type = models.CharField(max_length=150, blank=True, default="")
+    kind = models.CharField(
+        max_length=10,
+        choices=[("pdf", "PDF"), ("image", "Image"), ("office", "Office")],
+        default="pdf",
+    )
+    preview_pdf = models.FileField(
+        upload_to="previews/%Y/%m/", null=True, blank=True
+    )
+    size = models.PositiveIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["uploaded_at", "id"]
+
+    def __str__(self):
+        return self.original_name or self.file.name
+
+    def delete(self, *args, **kwargs):
+        # Remove the physical files (original + generated preview) with the row.
+        storage = self.file.storage
+        name = self.file.name
+        preview_storage = self.preview_pdf.storage if self.preview_pdf else None
+        preview_name = self.preview_pdf.name if self.preview_pdf else None
+        super().delete(*args, **kwargs)
+        for store, path in ((storage, name), (preview_storage, preview_name)):
+            if path:
+                try:
+                    if store.exists(path):
+                        store.delete(path)
+                except Exception:
+                    pass

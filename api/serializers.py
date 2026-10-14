@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Application
+from .models import Application, ApplicationAttachment
 
 
 def _is_placeholder_no(val: str | None, prefix: str) -> bool:
@@ -91,3 +91,41 @@ class ApplicationSerializer(serializers.ModelSerializer):
                     if f in attrs and attrs[f]:
                         pass
         return attrs
+
+
+class ApplicationAttachmentSerializer(serializers.ModelSerializer):
+    file_url = serializers.SerializerMethodField()
+    preview_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ApplicationAttachment
+        fields = [
+            "id",
+            "original_name",
+            "size",
+            "kind",
+            "content_type",
+            "file_url",
+            "preview_url",
+            "uploaded_at",
+        ]
+        read_only_fields = fields
+
+    def _absolute(self, field: str, obj) -> str:
+        storage = getattr(obj, field, None)
+        if not storage:
+            return ""
+        url = storage.url
+        request = self.context.get("request")
+        if request is not None:
+            return request.build_absolute_uri(url)
+        return url
+
+    def get_file_url(self, obj) -> str:
+        return self._absolute("file", obj)
+
+    def get_preview_url(self, obj) -> str:
+        """Office files print from the generated preview; everything else prints itself."""
+        if obj.kind == "office":
+            return self._absolute("preview_pdf", obj)
+        return self.get_file_url(obj)

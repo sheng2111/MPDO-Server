@@ -3,13 +3,20 @@ from datetime import timedelta
 from django.db.models import Count, Q
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
-from rest_framework import viewsets
+from rest_framework import status, viewsets
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from .models import Application
-from .serializers import ApplicationSerializer
+from .attachments import (
+    convert_office_to_pdf,
+    guess_content_type,
+    validate_attachment,
+)
+from .models import Application, ApplicationAttachment
+from .serializers import ApplicationAttachmentSerializer, ApplicationSerializer
 
 
 @api_view(["GET"])
@@ -40,6 +47,12 @@ def dashboard_stats(request):
     deferred_q = Q(decision_recommended="Deferred")
     pending_q = Q(decision_recommended="") | Q(decision_recommended__isnull=True)
 
+    # Findings breakdown (item 15): legacy records may use hyphen instead of en dash
+    passed_allowable_q = Q(findings__startswith="Passed") & Q(findings__icontains="Allowable")
+    passed_compatible_q = Q(findings__startswith="Passed") & ~Q(findings__icontains="Allowable")
+    failed_findings_q = Q(findings__startswith="Failed")
+    findings_pending_q = Q(findings="") | Q(findings__isnull=True)
+
     stats = {
         "today": base.filter(created_at__date=today).count(),
         "week": base.filter(created_at__date__gte=week_start, created_at__date__lte=week_end).count(),
@@ -51,6 +64,12 @@ def dashboard_stats(request):
             "not_approved": base.filter(not_approved_q).count(),
             "deferred": base.filter(deferred_q).count(),
             "pending": base.filter(pending_q).count(),
+        },
+        "by_findings": {
+            "passed_compatible": base.filter(passed_compatible_q).count(),
+            "passed_allowable": base.filter(passed_allowable_q).count(),
+            "failed": base.filter(failed_findings_q).count(),
+            "pending": base.filter(findings_pending_q).count(),
         },
     }
 
@@ -73,6 +92,13 @@ def dashboard_stats(request):
         {"label": "Pending", "count": stats["by_decision"]["pending"]},
     ]
 
+    findings_breakdown = [
+        {"label": "Passed – Compatible", "count": stats["by_findings"]["passed_compatible"]},
+        {"label": "Passed – Allowable", "count": stats["by_findings"]["passed_allowable"]},
+        {"label": "Failed – Incompatible", "count": stats["by_findings"]["failed"]},
+        {"label": "Not Evaluated", "count": stats["by_findings"]["pending"]},
+    ]
+
     return Response({
         "generated_at": now.isoformat(),
         "period": {
@@ -85,6 +111,7 @@ def dashboard_stats(request):
         "stats": stats,
         "monthly": monthly,
         "status_breakdown": status_breakdown,
+        "findings_breakdown": findings_breakdown,
     })
 
 
@@ -96,3 +123,101 @@ class ApplicationViewSet(viewsets.ModelViewSet):
     search_fields = ["applicant_name", "corporation_name", "project_name", "application_no", "decision_no", "project_location", "location"]
     ordering_fields = ["created_at", "updated_at", "applicant_name", "project_name"]
     ordering = ["-created_at"]
+
+
+# ── Attachments (PDF, images and Office files) ─────────────────────
+def _get_application(pk):
+    try:
+        return Application.objects.get(pk=pk)
+    except Application.DoesNotExist:
+        return None
+
+
+class ApplicationAttachmentsView(APIView):
+    """GET  /api/applications/<id>/attachments/  — list
+    POST /api/applications/<id>/attachments/  — upload one or many files
+    """
+
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request, pk):
+        application = _get_application(pk)
+        if application is None:
+            return Response({"detail": "Application not found."}, status=status.HTTP_404_NOT_FOUND)
+        queryset = application.attachments.all()
+        serializer = ApplicationAttachmentSerializer(queryset, many=True, context={"request": request})
+        return Response(serializer.data)
+
+    def post(self, request, pk):
+        application = _get_application(pk)
+        if application is None:
+            return Response({"detail": "Application not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        files = request.FILES.getlist("files")
+        if not files:
+            return Response(
+                {
+                    "detail": "No files were provided. Send one or more PDF, image or Office files in the 'files' field.",
+                    "errors": [],
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Validate every file (extension + real content) before saving anything.
+        prepared = []
+        errors = []
+        for uploaded in files:
+            kind, error = validate_attachment(uploaded)
+            if error:
+                errors.append(error)
+            else:
+                prepared.append((uploaded, kind))
+
+        if errors:
+            return Response(
+                {"detail": "Some files were rejected.", "errors": errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        created = []
+        warnings = []
+        for uploaded, kind in prepared:
+            attachment = ApplicationAttachment(
+                application=application,
+                original_name=uploaded.name,
+                content_type=guess_content_type(
+                    uploaded.name, getattr(uploaded, "content_type", "")
+                ),
+                kind=kind,
+                size=uploaded.size or 0,
+            )
+            attachment.file = uploaded
+            attachment.save()
+            created.append(attachment)
+
+            # Office files need a PDF preview so they can be printed like the rest.
+            # A failed conversion never fails the upload — it only returns a warning.
+            if kind == "office":
+                warning = convert_office_to_pdf(attachment)
+                if warning:
+                    warnings.append(warning)
+
+        serializer = ApplicationAttachmentSerializer(
+            created, many=True, context={"request": request}
+        )
+        return Response(
+            {"attachments": serializer.data, "warnings": warnings},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AttachmentDetailView(APIView):
+    """DELETE /api/attachments/<id>/ — delete one attachment (and its file on disk)"""
+
+    def delete(self, request, pk):
+        try:
+            attachment = ApplicationAttachment.objects.get(pk=pk)
+        except ApplicationAttachment.DoesNotExist:
+            return Response({"detail": "Attachment not found."}, status=status.HTTP_404_NOT_FOUND)
+        attachment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
