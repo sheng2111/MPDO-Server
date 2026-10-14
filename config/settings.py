@@ -18,6 +18,7 @@ env = environ.Env(
     CORS_ALLOWED_ORIGINS=(list, []),
     CSRF_TRUSTED_ORIGINS=(list, []),
     DATABASE_URL=(str, ""),
+    AUDIT_DATABASE_URL=(str, ""),
     FRONTEND_URL=(str, ""),
 )
 
@@ -57,6 +58,7 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "api.middleware.AuditMiddleware",  # request + error logging (after auth)
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -98,6 +100,22 @@ else:
         }
     }
 
+# ── Audit database (telemetry only) ────────────────────────────────
+# Own SQLite file by default; set AUDIT_DATABASE_URL for Postgres.
+# The router (api.routers.AuditRouter) sends only RequestLog/AuditLog here —
+# they carry no foreign keys, so nothing else is affected.
+if env("AUDIT_DATABASE_URL"):
+    DATABASES["audit"] = dj_database_url.parse(
+        env("AUDIT_DATABASE_URL"), conn_max_age=600, ssl_require=not DEBUG
+    )
+else:
+    DATABASES["audit"] = {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / "audit.sqlite3",
+    }
+
+DATABASE_ROUTERS = ["api.routers.AuditRouter"]
+
 # ── Password validation ──────────────────────────────────────────
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -120,6 +138,12 @@ STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 # ── Media (uploaded PDF attachments) ─────────────────────────────
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# ── Audit retention (days) ─────────────────────────────────────────
+# Request logs are high-volume telemetry → short life. Audit entries are the
+# legal trail (delete snapshots live here) → long life.
+AUDIT_REQUEST_RETENTION_DAYS = int(os.getenv("AUDIT_REQUEST_RETENTION_DAYS", "30"))
+AUDIT_LOG_RETENTION_DAYS = int(os.getenv("AUDIT_LOG_RETENTION_DAYS", "365"))
 
 # ── DRF + JWT + Pagination ─────────────────────────────────────
 from datetime import timedelta

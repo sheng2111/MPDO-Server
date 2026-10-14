@@ -127,3 +127,63 @@ class ApplicationAttachment(models.Model):
                         store.delete(path)
                 except Exception:
                     pass
+
+
+class RequestLog(models.Model):
+    """One row per API call — powers the API requests / Errors / Investigate tabs.
+
+    Never stores request bodies (login posts carry passwords).
+    """
+
+    request_id = models.CharField(max_length=32, unique=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    username = models.CharField(max_length=150, blank=True, default="", db_index=True)
+    method = models.CharField(max_length=10, db_index=True)
+    path = models.CharField(max_length=500)
+    status_code = models.PositiveIntegerField(db_index=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True, default="")
+    error = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.method} {self.path} → {self.status_code}"
+
+
+class AuditLog(models.Model):
+    """Who did what to which record — powers the Audit logs / Security / Report tabs.
+
+    Delete entries carry a full snapshot of the removed object in `details`,
+    so a deleted application can always be reconstructed.
+    """
+
+    ACTIONS = [
+        ("login", "Login"),
+        ("login_failed", "Failed login"),
+        ("create", "Create"),
+        ("update", "Update"),
+        ("delete", "Delete"),
+        ("attach", "Attach files"),
+        ("detach", "Delete attachment"),
+        ("forbidden", "Forbidden (403)"),
+    ]
+
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    request_id = models.CharField(max_length=32, blank=True, default="", db_index=True)
+    actor = models.CharField(max_length=150, db_index=True)
+    action = models.CharField(max_length=20, choices=ACTIONS, db_index=True)
+    object_type = models.CharField(max_length=50, blank=True, default="")
+    object_id = models.CharField(max_length=50, blank=True, default="")
+    object_repr = models.CharField(max_length=200, blank=True, default="")
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True, default="")
+    details = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.actor} {self.action} {self.object_type}#{self.object_id}"

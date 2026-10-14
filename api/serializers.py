@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Application, ApplicationAttachment
+from .models import Application, ApplicationAttachment, AuditLog, RequestLog
 
 
 def _is_placeholder_no(val: str | None, prefix: str) -> bool:
@@ -129,3 +129,39 @@ class ApplicationAttachmentSerializer(serializers.ModelSerializer):
         if obj.kind == "office":
             return self._absolute("preview_pdf", obj)
         return self.get_file_url(obj)
+
+
+class RequestLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RequestLog
+        fields = [
+            "id",
+            "request_id",
+            "created_at",
+            "username",
+            "method",
+            "path",
+            "status_code",
+            "duration_ms",
+            "ip_address",
+            "user_agent",
+            "error",
+        ]
+
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AuditLog
+        fields = [
+            "id",
+            "created_at",
+            "request_id",
+            "actor",
+            "action",
+            "object_type",
+            "object_id",
+            "object_repr",
+            "ip_address",
+            "user_agent",
+            "details",
+        ]
